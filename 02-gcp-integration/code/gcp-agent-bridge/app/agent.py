@@ -71,10 +71,6 @@ TOKEN_EXCHANGE_RESOURCE = os.environ.get("TOKEN_EXCHANGE_RESOURCE", "")
 # Email of the GCP service account whose key signs the client assertion.
 RUNTIME_SA_EMAIL = os.environ.get("RUNTIME_SA_EMAIL", "")
 
-# Gemini Enterprise authorization id that keys the forwarded user token in
-# session state. Only needed when more than one authorization is registered.
-GE_AUTH_ID = os.environ.get("GE_AUTH_ID", "")
-
 # Token endpoint path appended to OAUTH_TOKEN_HOST. Change here if your IdP uses
 # a different path.
 _TOKEN_PATH = "/oauth2/token"
@@ -96,17 +92,22 @@ def _get_minter() -> JwtBearerAssertionMinter:
 def _forwarded_token(tool_context: ToolContext) -> str | None:
     """Return the user token Gemini Enterprise forwarded into session state.
 
-    GE keys each forwarded token under a ``temp:`` state key named by its
-    authorization id. We take the one named by GE_AUTH_ID, or — when a single
-    authorization is registered — the only ``temp:`` token present. Other state
-    keys (e.g. the runtime's ``agent_engine:`` bookkeeping) are ignored.
+    GE forwards the end user's token under a ``temp:``-prefixed state key named
+    by the authorization id (e.g. ``temp:my-auth_<timestamp>``). This proxy
+    fronts a single downstream, so exactly one such credential is expected: we
+    select the only ``temp:`` key carrying a non-empty string value. Empty
+    placeholders, non-string entries, and other runtime bookkeeping (e.g.
+    ``agent_engine:`` keys) are ignored. Returns None when no credential — or,
+    ambiguously, more than one — is present; the caller reports the keys seen.
     """
     state = tool_context.session.state or {}
-    if GE_AUTH_ID:
-        return state.get(GE_AUTH_ID)
-    forwarded = {k: v for k, v in state.items() if k.startswith("temp:")}
-    if len(forwarded) == 1:
-        return next(iter(forwarded.values()))
+    candidates = {
+        k: v
+        for k, v in state.items()
+        if k.startswith("temp:") and isinstance(v, str) and v
+    }
+    if len(candidates) == 1:
+        return next(iter(candidates.values()))
     return None
 
 
@@ -212,9 +213,8 @@ async def call_downstream_agent(request: str, tool_context: ToolContext) -> str:
         present = sorted((tool_context.session.state or {}).keys())
         return (
             "No credential was forwarded by Gemini Enterprise. Confirm the agent "
-            "is registered with an authorization and consent completed; set "
-            "GE_AUTH_ID if several authorizations exist. "
-            f"Authorizations in session: {present or 'none'}."
+            "is registered with an authorization and the user completed consent. "
+            f"State keys in session: {present or 'none'}."
         )
     try:
         token = await _exchange_token(forwarded_token)
