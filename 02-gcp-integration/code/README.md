@@ -67,14 +67,13 @@ cp env.example .env
 
 | Variable | Required | What it is |
 |---|---|---|
-| `MODEL` | no (default `gemini-2.5-flash`) | Gemini model the proxy runs on. |
+| `MODEL` | no (default `gemini-3.8-flash`) | Gemini model the proxy runs on. |
 | `AGENT_NAME` | no (default `proxy_agent`) | Name on the A2A card and telemetry (`gen_ai.agent.name`). Must be a valid identifier; keep `root_agent_name:` in `agents-cli-manifest.yaml` in sync. |
 | `DOWNSTREAM_AGENT_URL` | **yes** | A2A (JSON-RPC) endpoint every request is forwarded to, e.g. `https://host/a2a/my-agent`. |
 | `OAUTH_CLIENT_ID` | **yes** | `client_id` of your IdP application. Used as the `sub` of the client assertion and as `client_id` in the exchange. |
 | `OAUTH_TOKEN_HOST` | **yes** | IdP base URL. Token endpoint is `<host>/oauth2/token`; also the `aud` of the client assertion. |
 | `TOKEN_EXCHANGE_RESOURCE` | **yes** | Resource / audience the exchanged token should be scoped to (identifies the downstream to the IdP). |
 | `RUNTIME_SA_EMAIL` | **yes** | Email of the GCP service account whose key signs the client assertion. |
-| `GE_AUTH_ID` | no | Gemini Enterprise authorization id keying the forwarded token in session state. Only needed when more than one authorization is registered. |
 
 > If your IdP's token endpoint path is not `/oauth2/token`, change `_TOKEN_PATH`
 > in [`app/agent.py`](app/agent.py).
