@@ -10,7 +10,7 @@ authentication to the IdP uses an **RFC 7523 §2.2 client assertion signed by a
 GCP service account** — no client secret ever lives in the runtime.
 
 This is a genericized template. Every deployment-specific value is an
-environment variable with a placeholder in [`env.example`](env.example); fill
+environment variable with a placeholder in [`env.example`](gcp-agent-bridge/env.example); fill
 them in and deploy.
 
 ---
@@ -76,7 +76,7 @@ cp env.example .env
 | `RUNTIME_SA_EMAIL` | **yes** | Email of the GCP service account whose key signs the client assertion. |
 
 > If your IdP's token endpoint path is not `/oauth2/token`, change `_TOKEN_PATH`
-> in [`app/agent.py`](app/agent.py).
+> in [`app/agent.py`](gcp-agent-bridge/app/agent.py).
 
 ---
 
@@ -95,18 +95,21 @@ gcloud iam service-accounts add-iam-policy-binding \
   --project=<YOUR_PROJECT>
 ```
 
-**For deployment** — the agent runs *as* the SA, so the SA needs the role on
-itself:
+**For deployment** — grant the role on the signing SA to the Vertex AI Agent
+Engine runtime service account (found under the deployed agent's identity in
+Agent Registry, `service-<PROJECT_NUMBER>@gcp-sa-aiplatform-re.iam.gserviceaccount.com`):
 
 ```bash
 gcloud iam service-accounts add-iam-policy-binding \
   <YOUR_SA>@<YOUR_PROJECT>.iam.gserviceaccount.com \
-  --member="serviceAccount:<YOUR_SA>@<YOUR_PROJECT>.iam.gserviceaccount.com" \
+  --member="serviceAccount:service-<PROJECT_NUMBER>@gcp-sa-aiplatform-re.iam.gserviceaccount.com" \
   --role="roles/iam.serviceAccountTokenCreator" \
   --project=<YOUR_PROJECT>
 ```
 
-Both bindings are additive — add both so the agent works locally and deployed.
+Both bindings are additive. Once local testing is complete, remove the temporary
+`user:<you>@example.com` binding so only the deployed runtime SA can sign client
+assertions.
 
 ---
 
@@ -124,7 +127,7 @@ add a **JSON Web Token / JWT trust** entry with:
 
 **Issuer must equal the JWKS URI** because the minter sets the assertion's `iss`
 to the SA's per-SA JWKS URL (see `_derive_issuer` in
-[`app/jwt_bearer.py`](app/jwt_bearer.py)), and the IdP matches `iss` literally.
+[`app/jwt_bearer.py`](gcp-agent-bridge/app/jwt_bearer.py)), and the IdP matches `iss` literally.
 To use a different `iss`, pass `issuer_url=` when constructing
 `JwtBearerAssertionMinter`.
 

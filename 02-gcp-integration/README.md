@@ -105,12 +105,12 @@ gcloud iam service-accounts create sap-ias-signer --project <your-project-id> `
 Verify that the service account creation was successful.
 
 ```
-gcloud iam service-accounts create sap-ias-signer --project <your-project-id> `
-  --display-name "SAP Cloud Identity Services client-assertion signer"
+gcloud iam service-accounts list --project <your-project-id> `
+  --filter="email:sap-ias-signer@<your-project-id>.iam.gserviceaccount.com"
 
 # Expected Output:
 # DISPLAY NAME                                         EMAIL                                                               DISABLED
-# SAP Cloud Identity Services client-assertion signer                      sap-ias-signer@<your-project-id>.iam.gserviceaccount.com             False
+# SAP Cloud Identity Services client-assertion signer  sap-ias-signer@<your-project-id>.iam.gserviceaccount.com            False
 ```
 
 This command creates only the identity. It does not yet grant roles, create or download keys, or configure the account to sign SAP Cloud Identity Services client assertions.
@@ -173,7 +173,6 @@ Set the following variables:
 | `OAUTH_TOKEN_HOST` | Yes | The SAP Cloud Identity Services tenant base URL, for example `https://<tenant>.accounts.ondemand.com`. |
 | `TOKEN_EXCHANGE_RESOURCE` | Yes | The resource or audience that identifies the downstream service to SAP Cloud Identity Services, for example `urn:sap:identity:application:provider:name:agent-gateway`. |
 | `RUNTIME_SA_EMAIL` | Yes | The email of the GCP service account created in step 1 that signs the client assertion, for example `<sa>@<project>.iam.gserviceaccount.com`. |
-| `GE_AUTH_ID` | No | Set this only when more than one Gemini Enterprise authorization is registered on the agent; it selects the forwarded token to read. |
 
 Open the GCP-Agent-Bridge
 ```
@@ -222,7 +221,7 @@ gcloud iam service-accounts get-iam-policy `
 
 # Expected Output
 # ROLE                                      MEMBERS
-# ['roles/iam.serviceAccountTokenCreator']  [['serviceAccount:sap-ias-signer@<your-project-id>.iam.gserviceaccount.com']]
+# ['roles/iam.serviceAccountTokenCreator']  [['serviceAccount:<service-account>@gcp-sa-aiplatform-re.iam.gserviceaccount.com']]
 ```
 
 *Optional: Add yourself as a member for local testing.*
@@ -255,7 +254,7 @@ Select `Add authorization` and enter the following values:
 | `Client ID` | The `client_id` of the **SAP Cloud Identity Services application** created in step 2. |
 | `Client secret` | The `client_secret` of the **SAP Cloud Identity Services application** created in step 2. |
 | `Token URI` | `https://<tenant>.accounts.ondemand.com/oauth2/token` |
-| `Authorization URI` | `https://<tenant>.accounts400.ondemand.com/oauth2/authorize?response_type=code&scope=openid`
+| `Authorization URI` | `https://<tenant>.accounts.ondemand.com/oauth2/authorize?response_type=code&scope=openid` |
 | `PKCE verification enabled` | unchecked |
 | `Use HTTP Basic authentication` | unchecked |
 
@@ -271,7 +270,7 @@ Select `Create`.
 
 ### Step 6 (GCP) - Validate the Integration
 
-1.  Open [Gemini Enterprise]([https://console.cloud.google.com/gemini-enterprise]) or search via Console Search and select your application.
+1.  Open [Gemini Enterprise](https://console.cloud.google.com/gemini-enterprise) or search via Console Search and select your application.
 2.  Click on `Open Preview`
 3.  Tag the attached Agent with `@`
 4.  Send a message e.g. `"What can you do?"`
@@ -315,6 +314,17 @@ Select `Create`.
 - **Non-A2A Agent Type** - While the GCP-Agent-Bridge is an A2A-capable agent that communicates downstream via A2A, it is deployed to Google's Agent Runtime through `agents-cli` as an Agent Development Kit (ADK) agent. As a result, the agent appears with the agent type `Non A2A` in Google's Agent Registry. As no information on this topic was available online, it is not guaranteed that communication between Gemini Enterprise and the GCP-Agent-Bridge uses A2A.
 - **Error Handling** - The GCP-Agent-Bridge surfaces failures as chat text in Gemini Enterprise rather than as structured A2A errors. This is not the standard approach to error handling, but it makes debugging considerably easier.
  
+---
+
+## Production Considerations & Extending the Bridge
+
+- **Enterprise SSO via Corporate Identity Provider** - In the basic setup, the first time a user invokes the bridge in Gemini Enterprise they are redirected to SAP Cloud Identity Services to sign in. For a single sign-on experience without a separate SAP password prompt, configure SAP Cloud Identity Services with your enterprise Corporate Identity Provider (such as Google Workspace, Microsoft Entra ID, or Okta) via SAML 2.0 or OIDC so the 3LO redirect reuses the user's active corporate session.
+- **Scaling Beyond 1:1 Proxy with Agent Resource Discovery (ARD)** - This sample intentionally fronts a single downstream agent (`DOWNSTREAM_AGENT_URL`). To expose multiple SAP Joule or Custom agents behind a single Gemini Enterprise entry point, the same ADK bridge pattern can query SAP's agent gateway discovery endpoint (`/v1/.well-known/ard.json`) with the exchanged user token, inspect per-agent A2A Agent Cards for authorized agents, and route requests dynamically.
+- **Production Hardening** - When moving beyond a prototype, consider:
+  - Caching exchanged downstream access tokens per user (keyed by a hash of the forwarded user token and expiring ahead of `exp`, with a one-time refresh retry on HTTP `401`) to avoid repeating `signJwt` and token exchange on every turn.
+  - Sending `"configuration": {"blocking": true}` on A2A `message/send` requests, adding a `tasks/get` polling fallback for `submitted`/`working` responses, and preserving `contextId` in session state for multi-turn conversations.
+  - Removing any temporary `user:<your-email>` `roles/iam.serviceAccountTokenCreator` binding added for local testing so only the Vertex AI Agent Engine runtime service account can sign client assertions.
+
 ---
  
 ## References
